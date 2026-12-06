@@ -27,8 +27,17 @@ public class SignedInputImpl implements SignedInput {
     public Map<Byte, ErgoValue<?>> getContextVars() {
         Map<Byte, ErgoValue<?>> result = new HashMap<>();
         java.util.Map<Object, Object> javaMap = ScalaBridge.contextExtensionValuesAsJava(_input);
-        javaMap.forEach((key, value) ->
-            result.put((Byte) key, AppkitIso.isoErgoValueToSValue().from((sigma.ast.EvaluatedValue) value)));
+        javaMap.forEach((key, value) -> {
+            if (!(key instanceof Byte)) {
+                throw new IllegalArgumentException(
+                    "Context variable id is not a Byte: " + key);
+            }
+            if (!(value instanceof sigma.ast.Constant) && value != sigma.ast.GroupGenerator$.MODULE$) {
+                throw new IllegalArgumentException(
+                    "Context variable " + key + " is not a Constant: " + value);
+            }
+            result.put((Byte) key, AppkitIso.isoErgoValueToSValue().from((sigma.ast.EvaluatedValue) value));
+        });
         return result;
     }
 
