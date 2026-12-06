@@ -1,5 +1,7 @@
 package org.ergoplatform.appkit;
 
+import org.bouncycastle.crypto.ec.CustomNamedCurves;
+import org.bouncycastle.math.ec.ECCurve;
 import org.bouncycastle.math.ec.ECPoint;
 import org.ergoplatform.ErgoBox;
 import sigma.data.Iso;
@@ -10,7 +12,8 @@ import sigma.data.AvlTreeData;
 import sigma.ast.SType;
 
 import sigma.crypto.Platform;
-import sigma.serialization.ValueSerializer;
+import sigma.serialization.SigmaByteReader;
+import sigma.serialization.SigmaSerializer;
 import sigma.serialization.ValueSerializer$;
 import sigma.Coll;
 import sigma.AvlTree;
@@ -103,8 +106,17 @@ public class ErgoValue<T> {
         return new ErgoValue<>(JavaHelpers.SigmaDsl().BigInt(value), ErgoType.bigIntType());
     }
 
+    private static final ECCurve SECP256K1_CURVE = CustomNamedCurves.getByName("secp256k1").getCurve();
+
     static public ErgoValue<GroupElement> of(ECPoint value) {
-        GroupElement ge = JavaHelpers.SigmaDsl().GroupElement(new Platform.Ecp(value));
+        if (value == null) {
+            throw new IllegalArgumentException("ECPoint cannot be null");
+        }
+        if (!SECP256K1_CURVE.equals(value.getCurve()) || !value.isValid()) {
+            throw new IllegalArgumentException("ECPoint must be a valid point on secp256k1");
+        }
+        ECPoint canonical = SECP256K1_CURVE.importPoint(value);
+        GroupElement ge = JavaHelpers.SigmaDsl().GroupElement(new Platform.Ecp(canonical));
         return new ErgoValue<>(ge, ErgoType.groupElementType());
     }
 
@@ -190,8 +202,22 @@ public class ErgoValue<T> {
      * @return new deserialized ErgoValue instance
      */
     static public ErgoValue<?> fromHex(String hex) {
+        if (hex == null || hex.isEmpty()) {
+            throw new IllegalArgumentException("Hex string cannot be null or empty");
+        }
         byte[] bytes = JavaHelpers.decodeStringToBytes(hex);
-        sigma.ast.EvaluatedValue<SType> c = (sigma.ast.EvaluatedValue<SType>)ValueSerializer.deserialize(bytes, 0);
+        SigmaByteReader r = SigmaSerializer.startReader(bytes, 0);
+        sigma.ast.Value<SType> v = ValueSerializer$.MODULE$.deserialize(r);
+        if (r.remaining() != 0) {
+            throw new IllegalArgumentException(
+                "Unexpected trailing bytes after serialized ErgoValue: " + r.remaining());
+        }
+        if (!(v instanceof sigma.ast.Constant)) {
+            throw new IllegalArgumentException(
+                "Serialized ErgoValue is not a Constant: " + v);
+        }
+        @SuppressWarnings("unchecked")
+        sigma.ast.Constant<SType> c = (sigma.ast.Constant<SType>) v;
         ErgoValue<?> res = AppkitIso.isoErgoValueToSValue().from(c);
         return res;
     }

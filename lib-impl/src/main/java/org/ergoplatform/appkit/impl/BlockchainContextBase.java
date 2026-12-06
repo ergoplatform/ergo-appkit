@@ -35,16 +35,33 @@ public abstract class BlockchainContextBase implements BlockchainContext {
 
     @Override
     public ReducedTransaction parseReducedTransaction(byte[] txBytes) {
+        if (txBytes == null) {
+            throw new IllegalArgumentException("Reduced transaction bytes cannot be null");
+        }
         SigmaByteReader r = SigmaSerializer.startReader(txBytes, 0);
         ReducedErgoLikeTransaction tx = ReducedErgoLikeTransactionSerializer.parse(r, getParameters().getBlockVersion());
+        if (r.remaining() != 0) {
+            throw new IllegalArgumentException(
+                "Unexpected trailing bytes after reduced transaction: " + r.remaining());
+        }
         return new ReducedTransactionImpl(this, tx);
     }
 
     @Override
     public SignedTransaction parseSignedTransaction(byte[] txBytes) {
+        if (txBytes == null) {
+            throw new IllegalArgumentException("Signed transaction bytes cannot be null");
+        }
         SigmaByteReader r = SigmaSerializer.startReader(txBytes, 0);
         ErgoLikeTransaction tx = ErgoLikeTransactionSerializer.parse(r);
-        int cost = (int)r.getUInt(); // TODO use java7.compat.Math.toIntExact when it will available in Sigma
-        return new SignedTransactionImpl(this, tx, cost);
+        long rawCost = r.getUInt();
+        if (rawCost < 0 || rawCost > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("Signed transaction cost exceeds Int.MaxValue: " + rawCost);
+        }
+        if (r.remaining() != 0) {
+            throw new IllegalArgumentException(
+                "Unexpected trailing bytes after signed transaction: " + r.remaining());
+        }
+        return new SignedTransactionImpl(this, tx, (int) rawCost);
     }
 }
