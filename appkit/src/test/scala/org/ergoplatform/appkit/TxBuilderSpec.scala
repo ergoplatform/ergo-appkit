@@ -611,6 +611,35 @@ class TxBuilderSpec extends AnyPropSpec with Matchers
 
   }
 
+  property("tokensToBurn adds the amounts of a token given more than once") {
+    val ergoClient = createMockedErgoClient(MockData(Nil, Nil))
+    ergoClient.execute { ctx: BlockchainContext =>
+      val input = ctx.newTxBuilder.outBoxBuilder
+        .value(Parameters.OneErg)
+        .contract(truePropContract(ctx))
+        .tokens(new ErgoToken(mockTxId, 100))
+        .build().convertToInputWith(mockTxId, 0)
+      val txB = ctx.newTxBuilder()
+      val output = txB.outBoxBuilder()
+        .value(Parameters.MinChangeValue)
+        .contract(truePropContract(ctx))
+        .build()
+
+      val unsigned = txB.boxesToSpend(Arrays.asList(input))
+        .outputs(output)
+        .fee(Parameters.MinFee)
+        .tokensToBurn(new ErgoToken(mockTxId, 30), new ErgoToken(mockTxId, 20))
+        .sendChangeTo(address.getErgoAddress)
+        .build()
+
+      // 30 + 20 tokens are burnt, the other 50 go to the change box
+      unsigned.getOutputs.asScala.flatMap(_.getTokens.asScala).map(_.getValue) shouldBe Seq(50L)
+
+      // signing checks that the burnt amounts are the requested ones
+      ctx.newProverBuilder().build().sign(unsigned)
+    }
+  }
+
   property("Special tx building cases") {
     val ergoClient = createMockedErgoClient(MockData(Nil, Nil))
     ergoClient.execute { ctx: BlockchainContext =>
