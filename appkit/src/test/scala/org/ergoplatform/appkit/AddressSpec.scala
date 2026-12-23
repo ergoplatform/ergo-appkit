@@ -95,6 +95,22 @@ class AddressSpec extends AnyPropSpec with Matchers with ScalaCheckDrivenPropert
     Address.fromPropositionBytes(NetworkType.TESTNET, addr.toPropositionBytes) shouldBe addr
   }
 
+  property("isSigmaBoolean is false for an address without a SigmaBoolean") {
+    Address.create(addrStr).isSigmaBoolean shouldBe true
+    // P2S and P2SH addresses from the tests above
+    Address.create("Ms7smJwLGbUAjuWQ").isSigmaBoolean shouldBe false
+    Address.create("rbcrmKEYduUvADj9Ts3dSVSG27h54pgrq5fPuwB").isSigmaBoolean shouldBe false
+
+    // a P2S address with a script that cannot be parsed
+    implicit val encoder: ErgoAddressEncoder = ErgoAddressEncoder(ErgoAddressEncoder.MainnetNetworkPrefix)
+    val scriptBytes = Base16.decode("190204d0").get
+    val script = ErgoTreeSerializer.DefaultSerializer.deserializeErgoTree(scriptBytes)
+    script.root.isLeft shouldBe true
+    val unparsed = Address.create(new Pay2SAddress(script, scriptBytes).toString)
+    unparsed.isP2S shouldBe true
+    unparsed.isSigmaBoolean shouldBe false
+  }
+
   property("Address createEip3Address") {
     val addr = Address.fromMnemonic(NetworkType.MAINNET, mnemonic, SecretString.empty(), false)
     val firstEip3Addr = Address.createEip3Address(0, NetworkType.MAINNET, mnemonic, SecretString.empty(), false)
