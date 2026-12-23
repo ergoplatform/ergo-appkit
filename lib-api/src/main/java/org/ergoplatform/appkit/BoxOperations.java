@@ -252,7 +252,7 @@ public class BoxOperations {
         List<InputBox> unspentBoxes = new ArrayList<>();
         long grossAmount = amountToSpend + feeAmount - amountCovered;
         long remainingAmount = grossAmount;
-        boolean changeBoxConsidered = false;
+        int changeBoxesConsidered = 0;
         SelectTokensHelper tokensHelper = new SelectTokensHelper(tokensToSpend);
         List<ErgoToken> remainingTokens = tokensToSpend;
 
@@ -261,21 +261,21 @@ public class BoxOperations {
         for (Address sender : senders) {
             inputBoxesLoader.prepareForAddress(sender);
             CoveringBoxes addressUnspentBoxes = getCoveringBoxesFor(remainingAmount, remainingTokens,
-                changeBoxConsidered,
+                new SelectTokensHelper(tokensHelper), changeBoxesConsidered,
                 page -> inputBoxesLoader.loadBoxesPage(ctx, sender, page),
                 (maxInputBoxesToSelect <= 0) ? 0 : Math.max(1, maxInputBoxesToSelect - unspentBoxes.size())
             );
-
-            // when a change box needed it needs some extra nanoergs to be sent
-            if (!changeBoxConsidered && addressUnspentBoxes.isChangeBoxNeeded()) {
-                changeBoxConsidered = true;
-                remainingAmount = remainingAmount + CHANGE_BOX_NANOERG;
-            }
 
             for (InputBox b : addressUnspentBoxes.getBoxes()) {
                 unspentBoxes.add(b);
                 tokensHelper.useTokens(b.getTokens());
                 remainingAmount -= b.getValue();
+                // every change box that is needed needs some extra nanoergs to be sent
+                int changeBoxesNeeded = tokensHelper.getChangeBoxesNeeded();
+                if (changeBoxesNeeded > changeBoxesConsidered) {
+                    remainingAmount = remainingAmount + (changeBoxesNeeded - changeBoxesConsidered) * CHANGE_BOX_NANOERG;
+                    changeBoxesConsidered = changeBoxesNeeded;
+                }
                 if (remainingAmount <= 0 && tokensHelper.areTokensCovered()) {
                     // collected enough boxes to cover the amount
                     break;
@@ -422,15 +422,16 @@ public class BoxOperations {
                                                     List<ErgoToken> tokensToSpend,
                                                     boolean changeBoxConsidered,
                                                     Function<Integer, List<InputBox>> inputBoxesLoader) {
-        return getCoveringBoxesFor(amountToSpend, tokensToSpend, changeBoxConsidered, inputBoxesLoader, 0);
+        return getCoveringBoxesFor(amountToSpend, tokensToSpend, new SelectTokensHelper(tokensToSpend),
+            changeBoxConsidered ? 1 : 0, inputBoxesLoader, 0);
     }
 
     private static CoveringBoxes getCoveringBoxesFor(long amountToSpend,
                                                      List<ErgoToken> tokensToSpend,
-                                                     boolean changeBoxConsidered,
+                                                     SelectTokensHelper tokensRemaining,
+                                                     int changeBoxesConsidered,
                                                      Function<Integer, List<InputBox>> inputBoxesLoader,
                                                      int maxBoxesToSelect) {
-        SelectTokensHelper tokensRemaining = new SelectTokensHelper(tokensToSpend);
         InternalUtil.checkArgument(amountToSpend > 0 ||
             !tokensRemaining.areTokensCovered(), "amountToSpend or tokens to spend should be > 0");
         ArrayList<InputBox> selectedCoveringBoxes = new ArrayList<>();
@@ -448,16 +449,18 @@ public class BoxOperations {
                         remainingAmountToCover -= boxCandidate.getValue();
                         tokensRemaining.useTokens(boxCandidate.getTokens());
 
-                        // if we haven't accounted for a change box so far, but now a change box is
-                        // needed, we have to search for a little more amount to cover the change
-                        if (!changeBoxConsidered && tokensRemaining.isChangeBoxNeeded()) {
-                            changeBoxConsidered = true;
-                            remainingAmountToCover = remainingAmountToCover + CHANGE_BOX_NANOERG;
-                            amountToSpend = amountToSpend + CHANGE_BOX_NANOERG;
+                        // if we haven't accounted for all change boxes that are needed now,
+                        // we have to search for a little more amount to cover the change
+                        int changeBoxesNeeded = tokensRemaining.getChangeBoxesNeeded();
+                        if (changeBoxesNeeded > changeBoxesConsidered) {
+                            long changeAmount = (changeBoxesNeeded - changeBoxesConsidered) * CHANGE_BOX_NANOERG;
+                            changeBoxesConsidered = changeBoxesNeeded;
+                            remainingAmountToCover = remainingAmountToCover + changeAmount;
+                            amountToSpend = amountToSpend + changeAmount;
                         }
                     }
                     if (remainingAmountToCover <= 0 && tokensRemaining.areTokensCovered())
-                        return new CoveringBoxes(amountToSpend, selectedCoveringBoxes, tokensToSpend, changeBoxConsidered);
+                        return new CoveringBoxes(amountToSpend, selectedCoveringBoxes, tokensToSpend, changeBoxesConsidered > 0);
                     else // check the maxBoxToSelect restriction, if it is set
                     if (maxBoxesToSelect > 0 && selectedCoveringBoxes.size() >= maxBoxesToSelect) {
                         List<ErgoToken> remainingTokenList = tokensRemaining.getRemainingTokenList();
@@ -476,7 +479,7 @@ public class BoxOperations {
                 // this was the last chunk, but still remain to collect
                 assert remainingAmountToCover > 0 || !tokensRemaining.areTokensCovered();
                 // cannot satisfy the request, but still return cb, with cb.isCovered == false
-                return new CoveringBoxes(amountToSpend, selectedCoveringBoxes, tokensToSpend, changeBoxConsidered);
+                return new CoveringBoxes(amountToSpend, selectedCoveringBoxes, tokensToSpend, changeBoxesConsidered > 0);
             }
             // step to next chunk
             page++;

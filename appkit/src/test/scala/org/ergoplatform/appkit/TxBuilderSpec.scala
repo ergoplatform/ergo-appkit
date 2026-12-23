@@ -562,6 +562,64 @@ class TxBuilderSpec extends AnyPropSpec with Matchers
 
   }
 
+  property("consider the amount for every changebox") {
+    val ergoClient = createMockedErgoClient(data)
+
+    ergoClient.execute { ctx: BlockchainContext =>
+      val (_, senders) = loadStorageE2()
+      val pkContract = address.toErgoContract
+
+      // send 1 ERG
+      val amountToSend = 1000L * 1000 * 1000
+
+      def tokens(first: Int, last: Int) = (first to last).map(i => new ErgoToken(f"$i%064x", 1))
+
+      def input(value: Long, index: Short, tokens: Seq[ErgoToken] = Nil) = {
+        val builder = ctx.newTxBuilder.outBoxBuilder.value(value).contract(pkContract)
+        (if (tokens.isEmpty) builder else builder.tokens(tokens: _*)).build().convertToInputWith(mockTxId, index)
+      }
+
+      // first box: 1 ERG + tx fee + 101 tokens that are not sent, they need two change boxes
+      val input1 = input(amountToSend + Parameters.MinFee, 0, tokens(1, 101))
+      // second and third box: enough ERG for one change box each
+      val input2 = input(Parameters.MinFee, 1)
+      val input3 = input(Parameters.MinFee, 2)
+
+      val operations = BoxOperations.createForSenders(senders, ctx)
+        .withAmountToSpend(amountToSend)
+        .withInputBoxesLoader(new MockedBoxesLoader(Arrays.asList(input1, input2, input3)))
+
+      // all three boxes should be selected
+      operations.loadTop().size() shouldBe 3
+
+      // the transaction has two change boxes
+      val unsigned = operations.putToContractTxUnsigned(pkContract)
+      unsigned.getOutputs.asScala.map(_.getTokens.size()).filter(_ > 0).sorted shouldBe Seq(1, 100)
+
+      // two senders: each of them has a box with 60 tokens that are not sent
+      val sender2 = address
+      val boxesOfSender = Map(
+        senders.get(0) -> Arrays.asList(input(amountToSend / 2, 0, tokens(1, 60))),
+        sender2 -> Arrays.asList(input(amountToSend / 2 + Parameters.MinFee, 1, tokens(61, 120)),
+          input(Parameters.MinFee, 2), input(Parameters.MinFee, 3)))
+
+      val operations2 = BoxOperations.createForSenders(Arrays.asList(senders.get(0), sender2), ctx)
+        .withAmountToSpend(amountToSend)
+        .withInputBoxesLoader(new BoxOperations.IUnspentBoxesLoader {
+          override def prepare(ctx: BlockchainContext, addresses: util.List[Address], grossAmount: Long, tokensToSpend: util.List[ErgoToken]): Unit = {}
+
+          override def prepareForAddress(address: Address): Unit = {}
+
+          override def loadBoxesPage(ctx: BlockchainContext, sender: Address, page: Integer): util.List[InputBox] =
+            if (page == 0) boxesOfSender(sender) else util.Collections.emptyList()
+        })
+
+      // all four boxes should be selected
+      operations2.loadTop().size() shouldBe 4
+    }
+
+  }
+
   property("Test same token multiple times") {
     val ergoClient = createMockedErgoClient(data)
 
