@@ -76,9 +76,11 @@ public class SecretStorage {
 
         SecretString password = mnemonic.getPassword();
 
+        // restore erases the password it is given, so it gets a copy
+        // and the password of the mnemonic stays usable
         JsonSecretStorage jsonStorage = JsonSecretStorage
             .restore(mnemonic.getPhrase(),
-                (password != null && !password.isEmpty()) ? scala.Option.apply(password) : scala.Option.<org.ergoplatform.sdk.SecretString>empty(),
+                (password != null && !password.isEmpty()) ? scala.Option.apply(SecretString.create(password.getData().clone())) : scala.Option.<org.ergoplatform.sdk.SecretString>empty(),
                 encryptionPassword,
                 settings, usePre1627KeyDerivation);
 
