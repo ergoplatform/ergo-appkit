@@ -128,7 +128,9 @@ public class BabelFeeOperations {
                 try {
                     BabelFeeBoxState babelFeeBoxState = new BabelFeeBoxState(inputBox);
                     long priceFromBox = babelFeeBoxState.getPricePerToken();
-                    if (babelFeeBoxState.getValueAvailableToBuy() >= feeAmount && priceFromBox > bestPricePerToken) {
+                    // the fee is paid by selling whole tokens, the box must be able to buy all of them
+                    long tokensToSell = babelFeeBoxState.calcTokensToSellForErgAmount(feeAmount);
+                    if (tokensToSell <= babelFeeBoxState.getMaxTokenAmountToBuy() && priceFromBox > bestPricePerToken) {
                         returnBox = inputBox;
                         bestPricePerToken = priceFromBox;
                     }
