@@ -132,7 +132,8 @@ class UnsignedTransactionBuilderImpl(val _ctx: BlockchainContextImpl) extends Un
       val lhm = LinkedHashMap.empty[scorex.util.ModifierId, Long]
       requestedToBurn.asScala.foreach { t =>
         val id = scorex.util.ModifierId @@ t.getId.toString
-        lhm.put(id, t.getValue)
+        // a token can be given more than once, the signing check adds such amounts too
+        lhm.put(id, Math.addExact(lhm.getOrElse(id, 0L), t.getValue))
       }
       JavaHelpers.createTokensMap(lhm)
     }
