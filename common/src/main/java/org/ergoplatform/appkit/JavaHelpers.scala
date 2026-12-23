@@ -88,9 +88,12 @@ object AppkitHelpers {
     *         are replaced and all other remain exactly the same
     */
   def substituteErgoTreeConstants(ergoTreeBytes: Array[Byte], positions: Array[Int], newValues: Array[ErgoValue[_]]): ErgoTree = {
-    val (newBytes, _) = ErgoTreeSerializer.DefaultSerializer.substituteConstants(
-      ergoTreeBytes, positions, newValues.map(v => AppkitIso.isoErgoValueToSValue.to(v).asInstanceOf[Constant[SType]]))
-    ErgoTreeSerializer.DefaultSerializer.deserializeErgoTree(newBytes)
+    // substituteConstants writes the size of a tree with the size flag only under the 6.0 versions
+    sigma.VersionContext.withVersions(sigma.VersionContext.V6SoftForkVersion, sigma.VersionContext.V6SoftForkVersion) {
+      val (newBytes, _) = ErgoTreeSerializer.DefaultSerializer.substituteConstants(
+        ergoTreeBytes, positions, newValues.map(v => AppkitIso.isoErgoValueToSValue.to(v).asInstanceOf[Constant[SType]]))
+      ErgoTreeSerializer.DefaultSerializer.deserializeErgoTree(newBytes)
+    }
   }
 
   def toJavaList[T](xs: Seq[T]): util.List[T] = {
