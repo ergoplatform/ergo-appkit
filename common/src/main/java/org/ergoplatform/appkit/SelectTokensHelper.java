@@ -1,9 +1,11 @@
 package org.ergoplatform.appkit;
 
 import org.ergoplatform.sdk.ErgoToken;
+import org.ergoplatform.sdk.wallet.Constants;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -13,7 +15,8 @@ import java.util.Map;
  */
 public class SelectTokensHelper {
     private final HashMap<String, Long> tokensLeft;
-    private boolean changeBoxNeeded;
+    // ids of selected tokens that are not spent and go to change boxes
+    private final HashSet<String> changeTokenIds;
 
     public SelectTokensHelper(Iterable<ErgoToken> tokensToSpent) {
         tokensLeft = new HashMap<>();
@@ -22,7 +25,15 @@ public class SelectTokensHelper {
             tokensLeft.put(ergoToken.getId().toString(), ergoToken.getValue());
         }
 
-        changeBoxNeeded = false;
+        changeTokenIds = new HashSet<>();
+    }
+
+    /**
+     * Creates a copy that keeps track of further tokens on its own
+     */
+    public SelectTokensHelper(SelectTokensHelper other) {
+        tokensLeft = new HashMap<>(other.tokensLeft);
+        changeTokenIds = new HashSet<>(other.changeTokenIds);
     }
 
     /**
@@ -60,10 +71,10 @@ public class SelectTokensHelper {
                 long newValue = currentValue - selectedToken.getValue();
                 tokensLeft.put(tokenId, newValue);
                 if (newValue < 0) {
-                    changeBoxNeeded = true;
+                    changeTokenIds.add(tokenId);
                 }
             } else {
-                changeBoxNeeded = true;
+                changeTokenIds.add(tokenId);
             }
         }
         return this;
@@ -99,6 +110,15 @@ public class SelectTokensHelper {
      * than needed to spend.
      */
     public boolean isChangeBoxNeeded() {
-        return changeBoxNeeded;
+        return !changeTokenIds.isEmpty();
+    }
+
+    /**
+     * @return number of change boxes needed for the selected tokens that are not spent.
+     * A change box gets at most {@link Constants#MaxAssetsPerBox()} different tokens.
+     */
+    public int getChangeBoxesNeeded() {
+        int maxAssetsPerBox = Constants.MaxAssetsPerBox();
+        return (changeTokenIds.size() + maxAssetsPerBox - 1) / maxAssetsPerBox;
     }
 }
