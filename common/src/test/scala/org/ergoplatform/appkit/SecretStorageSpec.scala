@@ -1,7 +1,7 @@
 package org.ergoplatform.appkit
 
 import java.io.File
-import org.ergoplatform.sdk.JavaHelpers
+import org.ergoplatform.sdk.{JavaHelpers, SecretString}
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.propspec.AnyPropSpec
 import org.scalatestplus.scalacheck.ScalaCheckDrivenPropertyChecks
@@ -53,6 +53,21 @@ class SecretStorageSpec extends AnyPropSpec with Matchers with ScalaCheckDrivenP
       storage.unlock(encryptionPass)
       storage.getSecret shouldBe loaded.getSecret
       storage.getAddressFor(NetworkType.TESTNET) shouldBe loaded.getAddressFor(NetworkType.TESTNET)
+    }
+  }
+
+  property("create from mnemonic keeps the mnemonic password") {
+    val password = "mnemonic pass".toCharArray
+    val freshMnemonic = Mnemonic.create("phrase".toCharArray, password)
+    val expectedAddr = Address.fromMnemonic(NetworkType.TESTNET,
+      SecretString.create("phrase"), SecretString.create("mnemonic pass"), false)
+
+    withNewStorageFor(freshMnemonic, encryptionPass) { storage =>
+      storage.unlock(encryptionPass)
+      storage.getAddressFor(NetworkType.TESTNET) shouldBe expectedAddr
+      // the mnemonic gives the same address after the storage was created from it
+      Address.fromMnemonic(NetworkType.TESTNET, freshMnemonic, false) shouldBe expectedAddr
+      String.valueOf(password) shouldBe "mnemonic pass"
     }
   }
 
