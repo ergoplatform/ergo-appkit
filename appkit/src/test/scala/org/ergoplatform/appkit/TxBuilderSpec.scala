@@ -4,9 +4,10 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import org.ergoplatform.appkit.AppkitHelpers._
 import org.ergoplatform.appkit.InputBoxesSelectionException.{InputBoxLimitExceededException, NotEnoughCoinsForChangeException, NotEnoughErgsException}
-import org.ergoplatform.appkit.impl.{Eip4TokenBuilder, ErgoTreeContract}
+import org.ergoplatform.appkit.impl.{Eip4TokenBuilder, ErgoTreeContract, ScalaBridge}
 import org.ergoplatform.appkit.testing.AppkitTesting
 import org.ergoplatform.explorer.client.model.{Items, TokenInfo}
+import org.ergoplatform.restapi.client.{JSON, UnsignedErgoTransaction}
 import org.ergoplatform.sdk.JavaHelpers._
 import org.ergoplatform.sdk.{ErgoToken, SecretString}
 import org.ergoplatform.{ErgoBox, ErgoTreePredef, appkit}
@@ -144,6 +145,38 @@ class TxBuilderSpec extends AnyPropSpec with Matchers
         extensions.get(cv.getId).toHex shouldBe cv.getValue.toHex
       }
       extensions.get(2.toByte).toHex shouldBe ErgoValue.of(contextBytes).toHex
+    }
+  }
+
+  property("UnsignedTransaction.toJson contains the context variables") {
+    val ergoClient = createMockedErgoClient(MockData(Nil, Nil))
+    ergoClient.execute { ctx: BlockchainContext =>
+      val contextVars = Seq[Byte](65, 3, 0, 64, 1, 2).map(id => ContextVar.of(id, id.toInt))
+      val input = createTestInput(ctx)
+        .withContextVars(contextVars:_*)
+      val txB = ctx.newTxBuilder()
+      val output = txB.outBoxBuilder()
+        .value(15000000)
+        .contract(truePropContract(ctx))
+        .build()
+      val changeAddr = Address.fromErgoTree(input.getErgoTree, NetworkType.MAINNET).getErgoAddress
+      val unsigned = txB.boxesToSpend(Arrays.asList(input))
+        .outputs(output)
+        .fee(1000000)
+        .sendChangeTo(changeAddr)
+        .build()
+
+      val parsed = JSON.createGson().create().fromJson(unsigned.toJson(false), classOf[UnsignedErgoTransaction])
+      val extension = parsed.getInputs.get(0).getExtension
+      extension should not be (null)
+      extension.size shouldBe contextVars.size
+      contextVars.foreach { cv =>
+        extension.get(cv.getId.toString) shouldBe cv.getValue.toHex
+      }
+
+      // the id covers the context variables and their order,
+      // so the JSON describes the same transaction
+      ScalaBridge.isoUnsignedErgoTransaction.to(parsed).id shouldBe unsigned.getId
     }
   }
 
