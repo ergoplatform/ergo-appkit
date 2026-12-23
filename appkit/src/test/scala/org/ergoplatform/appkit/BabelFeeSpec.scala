@@ -138,4 +138,37 @@ class BabelFeeSpec extends AnyPropSpec with Matchers with ScalaCheckDrivenProper
       babelBox3 shouldBe (null)
     }
   }
+
+  property("fetch a babel fee box that can pay the fee with whole tokens") {
+    val ergoClient = createMockedErgoClient(MockData(Nil, Nil))
+    ergoClient.execute { ctx: BlockchainContext =>
+      val tokenId = ErgoId.create(mockTokenId)
+      val fee = 2 * Parameters.MinFee
+
+      def babelBox(pricePerToken: Long, valueToBuy: Long, index: Short): InputBox =
+        BabelFeeBoxState.newBuilder()
+          .withValue(Parameters.MinChangeValue + valueToBuy)
+          .withTokenId(tokenId)
+          .withPricePerToken(pricePerToken)
+          .withBoxCreator(address)
+          .build().buildOutbox(ctx.newTxBuilder(), null)
+          .convertToInputWith(mockTokenId, index)
+
+      // best price, but it has less nanoERG left than one token costs
+      val drainedBox = babelBox(3 * Parameters.MinFee, 2500000, 0)
+      val usableBox = babelBox(2 * Parameters.MinFee, Parameters.OneErg, 1)
+
+      val babelBox1 = BabelFeeOperations.findBabelFeeBox(ctx,
+        new MockedBoxesLoader(util.Arrays.asList(drainedBox, usableBox)), tokenId, fee, 1)
+
+      babelBox1 shouldBe usableBox
+      // the box can be used for a transaction
+      BabelFeeOperations.addBabelFeeBoxes(ctx.newTxBuilder(), babelBox1, fee)
+
+      val babelBox2 = BabelFeeOperations.findBabelFeeBox(ctx,
+        new MockedBoxesLoader(util.Arrays.asList(drainedBox)), tokenId, fee, 1)
+
+      babelBox2 shouldBe (null)
+    }
+  }
 }
