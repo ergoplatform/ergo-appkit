@@ -93,13 +93,20 @@ object ScalaBridge {
   }
 
   implicit val isoErgoTransactionUnsignedInput: Iso[ErgoTransactionUnsignedInput, UnsignedInput] = new Iso[ErgoTransactionUnsignedInput, UnsignedInput] {
-    override def to(ergoTransactionInput: ErgoTransactionUnsignedInput) =
+    // the context variables have the same format as in a spending proof,
+    // so isoSpendingProof converts them and keeps their order
+    override def to(ergoTransactionInput: ErgoTransactionUnsignedInput) = {
+      val extension = ergoTransactionInput.getExtension
       new UnsignedInput(
-        ADKey @@ ErgoAlgos.decodeUnsafe(ergoTransactionInput.getBoxId))
+        ADKey @@ ErgoAlgos.decodeUnsafe(ergoTransactionInput.getBoxId),
+        if (extension == null) ContextExtension.empty // the field is optional
+        else isoSpendingProof.to(new SpendingProof().proofBytes("").extension(extension)).extension)
+    }
 
     override def from(input: UnsignedInput): ErgoTransactionUnsignedInput =
       new ErgoTransactionUnsignedInput()
           .boxId(ErgoAlgos.encode(input.boxId))
+          .extension(isoSpendingProof.from(new ProverResult(Array.emptyByteArray, input.extension)).getExtension)
   }
 
   implicit val isoAssetToErgoToken: Iso[Asset, ErgoToken] = new Iso[Asset, ErgoToken] {
