@@ -1,6 +1,7 @@
 package org.ergoplatform.appkit
 
 import org.ergoplatform.appkit.AppkitIso.isoErgoTypeToSType
+import org.ergoplatform.appkit.impl.ErgoScriptContract
 import sigma.ast.{ErgoTree, IntConstant, BoolToSigmaProp}
 import sigma.ast.{EQ, SInt, SType}
 
@@ -51,6 +52,30 @@ class ErgoTreeTemplateSpec extends TestingBase
       template.applyParameters(ErgoValue.of(1.toByte)) // invalid type of ErgoValue (should be Int)
     }
     ex2.getMessage should include("expected new constant to have the same")
+  }
+
+  property("should apply parameters to a tree with the size flag") {
+    // a contract compiled for block version 4 has an ErgoTree of version 3 with the size flag
+    def compiled(limit: Int) = ErgoScriptContract.create(
+      new Constants, s"{ sigmaProp(HEIGHT > $limit) }", NetworkType.MAINNET, 4.toByte).getErgoTree
+    val treeWithSize = compiled(10)
+    ErgoTree.hasSize(treeWithSize.header) shouldBe true
+
+    val template = ErgoTreeTemplate.fromErgoTree(treeWithSize)
+      .withParameterPositions(Array(0))
+    template.getParameterValue(0) shouldBe ErgoValue.of(10)
+    val newTree = template.applyParameters(ErgoValue.of(11))
+    newTree shouldBe compiled(11)
+    newTree.bytes shouldBe compiled(11).bytes
+  }
+
+  property("should return a tree without segregated constants unchanged") {
+    val prop = BoolToSigmaProp(EQ(IntConstant(10), IntConstant(10)))
+    val treeWithoutConstants = ErgoTree.withoutSegregation(ErgoTree.ZeroHeader, prop)
+    treeWithoutConstants.constants shouldBe empty
+
+    val newTree = ErgoTreeTemplate.fromErgoTree(treeWithoutConstants).applyParameters()
+    newTree.bytes shouldBe treeWithoutConstants.bytes
   }
 
   property("should validate parameters") {
